@@ -392,7 +392,7 @@ function viewItems(){
   };
   $('#f_save').onclick=()=>{
     const name=$('#f_name').value.trim();if(!name)return;
-    const it={id:f.id||uid(),name,key:matchKey(name),cat:$('#f_cat').value,qty:+$('#f_qty').value||0,
+    const it={id:f.id||uid(),name,key:matchKey(name)||f.key||'',cat:$('#f_cat').value,qty:+$('#f_qty').value||0,
       unit:$('#f_unit').value.trim(),expiry:$('#f_exp').value,kcal:+$('#f_kcal').value||0,box:$('#f_box').value.trim(),loc:$('#f_loc').value.trim(),reserve:+$('#f_res').value||0};
     const idx=state.items.findIndex(x=>x.id===it.id);
     if(idx>=0)state.items[idx]=it;else state.items.push(it);
