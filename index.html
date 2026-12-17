@@ -237,6 +237,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify({...state,editing:un
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Math.random().toString(36).slice(2,9);
+if(!state.boxes||typeof state.boxes!=='object'||Array.isArray(state.boxes))state.boxes={};
 if(!Array.isArray(state.shop))state.shop=SHOP_SEED.map(x=>({...x,id:uid(),done:false}));
 
 // ---------- arvutused ----------
@@ -506,7 +507,7 @@ function boxTable(its){
 }
 function printBoxes(names,g){
   const date=new Date().toLocaleDateString('et');
-  $('#printarea').innerHTML=names.map(b=>`<div class="box"><h1>Konteiner ${esc(b)}</h1><div>${g[b].length} toodet · trükitud ${date}</div>${boxTable(g[b].slice().sort((a,c)=>a.name.localeCompare(c.name,'et')))}</div>`).join('');
+  $('#printarea').innerHTML=names.map(b=>`<div class="box"><h1>Konteiner ${esc(b)}</h1><div>${g[b].length} toodet · trükitud ${date}</div>${(state.boxes[b]||{}).note?`<div style="margin-top:6px"><b>Märkus:</b> ${esc(state.boxes[b].note)}</div>`:''}${boxTable(g[b].slice().sort((a,c)=>a.name.localeCompare(c.name,'et')))}</div>`).join('');
   window.print();
 }
 function viewBoxes(){
@@ -524,8 +525,10 @@ function viewBoxes(){
    ${none.map(i=>`<label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:1rem;padding:5px 0">
      <input type="checkbox" style="width:auto;margin-top:5px" data-bsel="${i.id}"><span>${esc(i.name)} <span class="mute">${fmt(i.qty)} ${esc(i.unit)}</span></span></label>`).join('')}</div>`:''}
   ${names.map(b=>`<div class="card"><h2>📦 ${esc(b)} <span class="mute">${g[b].length} toodet</span></h2>
+   ${(state.boxes[b]||{}).note?`<div class="warn" style="margin-bottom:6px">📝 ${esc(state.boxes[b].note)}</div>`:''}
    ${g[b].map(i=>`<div class="row"><span>${esc(i.name)}<br><span class="mute">${fmt(i.qty)} ${esc(i.unit)}${i.expiry?' · aegub '+esc(i.expiry):''}</span></span>
     <button class="small" data-bunset="${i.id}">eemalda</button></div>`).join('')}
+   <div style="margin-top:8px"><label>Märkus konteineri kohta</label><input data-bnote="${esc(b)}" value="${esc((state.boxes[b]||{}).note||'')}" placeholder="nt pooltühi, vaja täiendada"></div>
    <div style="margin-top:8px"><button class="small" data-bprint="${esc(b)}">🖨️ Prindi</button></div></div>`).join('')}
   ${!names.length&&!none.length?'<div class="mute">Varusid veel pole.</div>':''}`;
   if($('#b_printall'))$('#b_printall').onclick=()=>printBoxes(names,g);
@@ -534,6 +537,12 @@ function viewBoxes(){
     const ids=[...document.querySelectorAll('[data-bsel]:checked')].map(e=>e.dataset.bsel);
     if(!ids.length)return;
     state.items.forEach(i=>{if(ids.includes(i.id))i.box=v});save();render();
+  };
+  $('#main').onchange=e=>{
+    const b=e.target.dataset.bnote;if(b===undefined)return;
+    const v=e.target.value.trim();
+    if(v)state.boxes[b]={...state.boxes[b],note:v};else delete state.boxes[b];
+    save();
   };
   $('#main').onclick=e=>{
     const d=e.target.dataset;
@@ -600,8 +609,9 @@ function viewSettings(){
         const d=JSON.parse(r.result);
         if(!Array.isArray(d.items)||!d.settings)throw 0;
         const replace=!state.items.length||confirm(`Fail sisaldab ${d.items.length} toodet.\nOK = asenda praegused andmed\nTühista = lisa olemasolevatele`);
-        if(replace){state={settings:{...DEFAULTS,...d.settings},items:d.items,checks:d.checks||{},shop:Array.isArray(d.shop)?d.shop:state.shop}}
-        else{const ids=new Set(state.items.map(i=>i.id));d.items.forEach(i=>{if(!ids.has(i.id))state.items.push(i)})}
+        if(replace){state={settings:{...DEFAULTS,...d.settings},items:d.items,checks:d.checks||{},shop:Array.isArray(d.shop)?d.shop:state.shop,boxes:d.boxes&&typeof d.boxes==='object'&&!Array.isArray(d.boxes)?d.boxes:{}}}
+        else{const ids=new Set(state.items.map(i=>i.id));d.items.forEach(i=>{if(!ids.has(i.id))state.items.push(i)});
+          if(d.boxes&&typeof d.boxes==='object')for(const k in d.boxes)if(!state.boxes[k])state.boxes[k]=d.boxes[k]}
         save();render();tab='seaded';render();
         $('#s_msg').textContent=`Imporditud: ${d.items.length} toodet.`;
       }catch(_){$('#s_msg').textContent='Vigane fail: ootan kriisivaru.json eksporti.'}
