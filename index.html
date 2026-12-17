@@ -36,12 +36,25 @@ label{font-size:.8rem;color:var(--mute);display:block}
 .tags span{background:var(--line);border-radius:10px;padding:1px 8px;font-size:.78rem;margin-right:4px}
 .ing-have{color:var(--ok)}.ing-miss{color:var(--mute);text-decoration:line-through}
 details summary{cursor:pointer}
+#printarea{display:none}
+@media print{
+ body{background:#fff;color:#000}
+ header,nav,main{display:none!important}
+ #printarea{display:block}
+ #printarea .box{page-break-after:always;break-after:page;padding:8mm}
+ #printarea .box:last-child{page-break-after:auto;break-after:auto}
+ #printarea h1{font-size:2.4rem;margin:0 0 4px}
+ #printarea table{width:100%;border-collapse:collapse;margin-top:10px}
+ #printarea td,#printarea th{border-bottom:1px solid #999;padding:5px 6px;text-align:left;font-size:1rem}
+ #printarea td.n,#printarea th.n{text-align:right;white-space:nowrap}
+}
 </style>
 </head>
 <body>
 <header><h1>🏠 Kriisivaru</h1><div class="mute">Mis mul on, mis on vaja, mida sööme esimesena. Andmed jäävad ainult sinu seadmesse.</div></header>
 <nav id="nav"></nav>
 <main id="main"></main>
+<div id="printarea"></div>
 
 <script>
 // ---------- andmed ----------
@@ -259,11 +272,11 @@ function haveKeys(){
 }
 
 // ---------- vaated ----------
-const TABS=[['ylevaade','Ülevaade'],['varud','Varud'],['ostud','Ostud'],['vaja','Mis vaja'],['retseptid','Retseptid'],['sailivus','Säilivus'],['seaded','Seaded']];
+const TABS=[['ylevaade','Ülevaade'],['varud','Varud'],['konteinerid','Konteinerid'],['ostud','Ostud'],['vaja','Mis vaja'],['retseptid','Retseptid'],['sailivus','Säilivus'],['seaded','Seaded']];
 function render(){
   $('#nav').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
   $('#nav').onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;render()}};
-  ({ylevaade:viewOverview,varud:viewItems,ostud:viewShop,vaja:viewNeeds,retseptid:viewRecipes,sailivus:viewShelf,seaded:viewSettings})[tab]();
+  ({ylevaade:viewOverview,varud:viewItems,konteinerid:viewBoxes,ostud:viewShop,vaja:viewNeeds,retseptid:viewRecipes,sailivus:viewShelf,seaded:viewSettings})[tab]();
   // salasanahaldurid (Proton Pass, 1Password, LastPass, Bitwarden) ei tohi vorme täita
   document.querySelectorAll('#main input,#main select').forEach(el=>{
     el.setAttribute('autocomplete','off');
@@ -350,7 +363,7 @@ function viewItems(){
     if(!its.length)return '';
     return `<div class="card"><h2>${c}</h2>${its.map(i=>{
       const d=daysTo(i.expiry);
-      return `<div class="row"><span>${esc(i.name)}<br><span class="mute">${fmt(i.qty)} ${esc(i.unit)}${i.reserve?` (külviks ${fmt(i.reserve)})`:''}${i.loc?' · '+esc(i.loc):''}</span></span>
+      return `<div class="row"><span>${esc(i.name)}<br><span class="mute">${fmt(i.qty)} ${esc(i.unit)}${i.reserve?` (külviks ${fmt(i.reserve)})`:''}${i.box?' · 📦 '+esc(i.box):''}${i.loc?' · '+esc(i.loc):''}</span></span>
       <span style="text-align:right"><span class="${d===null?'mute':d<0?'bad':d<30?'warn':'mute'}">${d===null?'–':d<0?`aegunud ${-d} p`:`${i.expiry}`}</span><br>
       <button class="small" data-edit="${i.id}">muuda</button> <button class="small" data-del="${i.id}">×</button></span></div>`}).join('')}</div>`}).join('');
   $('#main').innerHTML=`
@@ -363,6 +376,7 @@ function viewItems(){
     <div><label>Ühik</label><input id="f_unit" value="${esc(f.unit||'')}"></div>
     <div><label>Aegub</label><input id="f_exp" type="date" value="${f.expiry||''}"></div>
     <div><label>kcal / ühik (toit)</label><input id="f_kcal" type="number" step="any" min="0" value="${f.kcal??''}"></div>
+    <div><label>Konteineri nr</label><input id="f_box" list="box_dl" value="${esc(f.box||'')}"><datalist id="box_dl">${[...new Set(state.items.map(i=>i.box).filter(Boolean))].sort(boxCmp).map(b=>`<option value="${esc(b)}">`).join('')}</datalist></div>
     <div><label>Asukoht</label><input id="f_loc" value="${esc(f.loc||'')}"></div>
     <div><label>Külviks reserveeritud (kogusega samas ühikus)</label><input id="f_res" type="number" step="any" min="0" value="${f.reserve||''}"></div>
    </div>
@@ -379,7 +393,7 @@ function viewItems(){
   $('#f_save').onclick=()=>{
     const name=$('#f_name').value.trim();if(!name)return;
     const it={id:f.id||uid(),name,key:matchKey(name),cat:$('#f_cat').value,qty:+$('#f_qty').value||0,
-      unit:$('#f_unit').value.trim(),expiry:$('#f_exp').value,kcal:+$('#f_kcal').value||0,loc:$('#f_loc').value.trim(),reserve:+$('#f_res').value||0};
+      unit:$('#f_unit').value.trim(),expiry:$('#f_exp').value,kcal:+$('#f_kcal').value||0,box:$('#f_box').value.trim(),loc:$('#f_loc').value.trim(),reserve:+$('#f_res').value||0};
     const idx=state.items.findIndex(x=>x.id===it.id);
     if(idx>=0)state.items[idx]=it;else state.items.push(it);
     state.editing=null;save();render();
@@ -474,9 +488,57 @@ function viewShop(){
     if(d.smove){
       const x=state.shop.find(y=>y.id===d.smove),key=x.key||matchKey(x.name),p=byKey[key];
       state.items.push({id:uid(),name:x.name,key,cat:p?p[2]:/^(Pakendid|Muu)/.test(x.sec)?'Muu':'Toit',qty:+x.qty||0,unit:x.unit,
-        expiry:p?addMonths(p[5]):'',kcal:p?p[4]:0,loc:'',reserve:0});
+        expiry:p?addMonths(p[5]):'',kcal:p?p[4]:0,box:'',loc:'',reserve:0});
       x.moved=true;save();render();
     }
+  };
+}
+
+function boxCmp(a,b){return String(a).localeCompare(String(b),'et',{numeric:true})}
+function boxGroups(){
+  const g={};
+  state.items.forEach(i=>{const b=(i.box||'').trim();(g[b]=g[b]||[]).push(i)});
+  const names=Object.keys(g).filter(Boolean).sort(boxCmp);
+  return {g,names,none:g['']||[]};
+}
+function boxTable(its){
+  return `<table><tr><th>Toode</th><th class="n">Kogus</th><th>Aegub</th></tr>${its.map(i=>`<tr><td>${esc(i.name)}</td><td class="n">${fmt(i.qty)} ${esc(i.unit)}</td><td>${esc(i.expiry||'')}</td></tr>`).join('')}</table>`;
+}
+function printBoxes(names,g){
+  const date=new Date().toLocaleDateString('et');
+  $('#printarea').innerHTML=names.map(b=>`<div class="box"><h1>Konteiner ${esc(b)}</h1><div>${g[b].length} toodet · trükitud ${date}</div>${boxTable(g[b].slice().sort((a,c)=>a.name.localeCompare(c.name,'et')))}</div>`).join('');
+  window.print();
+}
+function viewBoxes(){
+  const {g,names,none}=boxGroups();
+  const nameList=names.map(b=>`<option value="${esc(b)}">`).join('');
+  $('#main').innerHTML=`
+  <div class="card"><h2>Konteinerid</h2>
+   <div class="mute">Konteineri numbri määrad toote juures (Varud → muuda → Konteineri nr) või siin allpool.</div>
+   ${names.length?`<div style="margin-top:8px"><button class="primary" id="b_printall">🖨️ Prindi kõik (${names.length})</button></div>`:''}
+  </div>
+  ${none.length?`<div class="card"><h2>Konteinerita <span class="mute">${none.length} toodet</span></h2>
+   <datalist id="b_dl">${nameList}</datalist>
+   <div class="grid"><div><label>Määra valitud toodetele konteineri nr</label><input id="b_new" list="b_dl" placeholder="nt 1"></div>
+   <div style="align-self:end"><button id="b_assign">Määra</button></div></div>
+   ${none.map(i=>`<label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:1rem;padding:5px 0">
+     <input type="checkbox" style="width:auto;margin-top:5px" data-bsel="${i.id}"><span>${esc(i.name)} <span class="mute">${fmt(i.qty)} ${esc(i.unit)}</span></span></label>`).join('')}</div>`:''}
+  ${names.map(b=>`<div class="card"><h2>📦 ${esc(b)} <span class="mute">${g[b].length} toodet</span></h2>
+   ${g[b].map(i=>`<div class="row"><span>${esc(i.name)}<br><span class="mute">${fmt(i.qty)} ${esc(i.unit)}${i.expiry?' · aegub '+esc(i.expiry):''}</span></span>
+    <button class="small" data-bunset="${i.id}">eemalda</button></div>`).join('')}
+   <div style="margin-top:8px"><button class="small" data-bprint="${esc(b)}">🖨️ Prindi</button></div></div>`).join('')}
+  ${!names.length&&!none.length?'<div class="mute">Varusid veel pole.</div>':''}`;
+  if($('#b_printall'))$('#b_printall').onclick=()=>printBoxes(names,g);
+  if($('#b_assign'))$('#b_assign').onclick=()=>{
+    const v=$('#b_new').value.trim();if(!v)return;
+    const ids=[...document.querySelectorAll('[data-bsel]:checked')].map(e=>e.dataset.bsel);
+    if(!ids.length)return;
+    state.items.forEach(i=>{if(ids.includes(i.id))i.box=v});save();render();
+  };
+  $('#main').onclick=e=>{
+    const d=e.target.dataset;
+    if(d.bprint)printBoxes([d.bprint],g);
+    if(d.bunset){state.items.find(i=>i.id===d.bunset).box='';save();render()}
   };
 }
 
